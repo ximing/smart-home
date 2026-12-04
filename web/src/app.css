@@ -1,0 +1,67 @@
+:root {
+  color: #1c1915;
+  background: #f3efe6;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 3rem 1.25rem 4rem;
+}
+
+h1 {
+  font-size: 2.4rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  margin: 0 0 0.4rem;
+}
+
+p {
+  line-height: 1.5;
+}
+
+button,
+textarea {
+  font: inherit;
+}
+
+button {
+  background: #1c1915;
+  color: #f3efe6;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.7rem 1.1rem;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: transparent;
+  color: #1c1915;
+  border: 1px solid #1c1915;
+}
+
+textarea {
+  width: 100%;
+  min-height: 6rem;
+  box-sizing: border-box;
+  border: 1px solid #c9c1b2;
+  border-radius: 0.6rem;
+  padding: 0.8rem;
+  background: #fffdf8;
+}
+
+.row {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+
+.error {
+  color: #8a2b1a;
+}

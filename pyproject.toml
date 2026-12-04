@@ -3,7 +3,9 @@ name = "smart-home"
 version = "0.1.0"
 requires-python = ">=3.11,<3.12"
 dependencies = [
+  "asyncpg>=0.30",
   "miloco-miot @ git+https://github.com/XiaoMi/xiaomi-miloco.git@b772b5bc22c12bb33d0548d24d1a3b57b25419f4#subdirectory=backend/miot",
+  "pyjwt>=2.10",
 ]
 
 [project.scripts]

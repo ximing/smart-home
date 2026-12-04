@@ -97,6 +97,10 @@ def read_oauth(state_dir: str) -> dict | None:
     }
 
 
+def write_home_id(state_dir: str, home_id: str) -> None:
+    _write_private(Path(state_dir) / "home-id", home_id.strip() + "\n")
+
+
 def save_oauth(
     state_dir: str, access_token: str, refresh_token: str, expires_ts: int
 ) -> None:

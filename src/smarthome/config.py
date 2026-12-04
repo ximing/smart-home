@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 DEFAULT_STATE_DIR = "/var/lib/smart-home"
 DEFAULT_REDIRECT_URI = "https://mico.api.mijia.tech/login_redirect"
@@ -86,6 +87,21 @@ def _parse_port(raw: str) -> int:
     if isinstance(raw, str) and raw.isdigit():
         return int(raw)
     return -1
+
+
+def effective_home_id(settings: Settings) -> str:
+    """Env home id wins. `pending` means the web login has not chosen one yet."""
+    raw = settings.home_id.strip()
+    if raw and raw != "pending":
+        return raw
+    path = Path(settings.state_dir) / "home-id"
+    try:
+        stored = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        stored = ""
+    if stored:
+        return stored
+    return raw
 
 
 def serve_config_errors(settings: Settings) -> list[str]:

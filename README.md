@@ -44,7 +44,9 @@ uv run pytest
 
 镜像由 GitHub Actions 推到 `ghcr.io/ximing/smart-home:stable`，只构建 `linux/amd64`。应用机使用 `docker-compose.prod.yml`：容器走宿主机网络，进程只听 `127.0.0.1:8300`，同目录的 Caddy 把 `13018` 转到这个地址。入口机把 `https://smarthome.aimo.plus` 反代到应用机的 `13018`。源站地址只写在入口机本地的 upstream 文件里。
 
-令牌、家庭 id 和 `oauth.json` 只在应用机上。状态目录是 `/var/lib/smart-home`，属主 `10001:10001`。登录：
+浏览器打开 `https://smarthome.aimo.plus`，先用统一账号登录，再授权小米。小米的回调地址是 SDK 固定的，授权完成后把地址栏整段贴回页面。
+
+令牌、家庭 id 和 `oauth.json` 只在应用机上。状态目录是 `/var/lib/smart-home`，属主 `10001:10001`。命令行登录仍然可用：
 
 ```bash
 docker compose -f docker-compose.prod.yml run --rm --no-deps -it smart-home smart-home login

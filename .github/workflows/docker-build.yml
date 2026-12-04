@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - src/**
+      - web/**
       - pyproject.toml
       - uv.lock
       - .python-version

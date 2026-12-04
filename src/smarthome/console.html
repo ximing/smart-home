@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>家里</title>
+  <style>
+    :root {
+      --bg: #e4eeea;
+      --ink: #17211e;
+      --muted: #3e514b;
+      --line: #c5d5ce;
+      --paper: #f4f8f6;
+      --live: #0c6b5c;
+      --off: #8a4632;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--bg); color: var(--ink); }
+    body {
+      margin: 0;
+      font-family: "Avenir Next", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      font-size: 1.05rem;
+      line-height: 1.45;
+    }
+    main {
+      max-width: 40rem;
+      margin: 0 auto;
+      padding: 1.6rem 1.25rem 3rem;
+    }
+    header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    h1 {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", serif;
+      font-size: 2.4rem;
+      font-weight: 500;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+    h2 {
+      margin: 2rem 0 0.2rem;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+    .tools { display: flex; gap: 1rem; }
+    button, input { font: inherit; color: inherit; }
+    button {
+      border: 0;
+      background: var(--ink);
+      color: var(--paper);
+      padding: 0.4rem 0.75rem;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: default; }
+    button.quiet {
+      background: transparent;
+      color: var(--ink);
+      padding: 0;
+    }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--live);
+      outline-offset: 3px;
+    }
+    input {
+      width: 100%;
+      border: 0;
+      border-bottom: 1px solid var(--ink);
+      background: transparent;
+      padding: 0.45rem 0;
+    }
+    #gate { max-width: 24rem; margin-top: 2rem; }
+    #gate p, .note, .cloud, .rest, .meta, .key p { color: var(--muted); }
+    .cloud { min-height: 1.45em; margin: 1rem 0 0; }
+    .room + .room { margin-top: 0.4rem; }
+    .device { padding: 0.95rem 0; border-top: 1px solid var(--line); }
+    .device-main {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 1rem;
+    }
+    h3 { margin: 0; font-size: 1.2rem; font-weight: 600; }
+    .model { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.92rem; }
+    .presence { margin: 0.35rem 0 0; }
+    .led {
+      display: inline-block;
+      width: 0.55rem;
+      height: 0.55rem;
+      margin-right: 0.4rem;
+      border-radius: 50%;
+      background: var(--off);
+      vertical-align: 0.05em;
+    }
+    .led.on { background: var(--live); }
+    .reading {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", serif;
+      font-size: 2.5rem;
+      font-weight: 500;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: var(--live);
+    }
+    .reading.idle { color: var(--muted); }
+    .rest {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 1.2rem;
+      margin: 0.55rem 0 0;
+    }
+    .scene { margin: 0.35rem 0; }
+    .key {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.75rem 0;
+      border-top: 1px solid var(--line);
+    }
+    .key p { margin: 0.2rem 0 0; }
+    #issue { display: flex; gap: 0.8rem; align-items: end; margin-top: 1rem; }
+    #issue input { flex: 1; }
+    .secret {
+      display: block;
+      margin: 0.5rem 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", serif;
+      font-size: 1.15rem;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+    #reveal { margin-top: 1rem; }
+    .warn { color: var(--off); }
+    @media (max-width: 36rem) {
+      .device-main { display: block; }
+      .reading { margin-top: 0.45rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1 id="title">家里</h1>
+      <div class="tools">
+        <button class="quiet" id="refresh" type="button" hidden>刷新</button>
+        <button class="quiet" id="leave" type="button" hidden>离开</button>
+      </div>
+    </header>
+    <form id="gate">
+      <p>贴上服务令牌，才能看家里现在的状态。令牌只留在这个标签页里。</p>
+      <label for="token">服务令牌</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false">
+      <p id="gate-error" class="warn"></p>
+      <button type="submit">查看</button>
+    </form>
+    <div id="board" hidden>
+      <p class="cloud" id="cloud" aria-live="polite"></p>
+      <div id="rooms"></div>
+      <section>
+        <h2>手动场景</h2>
+        <div id="scenes"></div>
+      </section>
+      <section>
+        <h2>调用令牌</h2>
+        <p class="note">这里只看状态。开关和调温度仍交给对话里的助手。小米账号登录也不在这个页面上。</p>
+        <div id="keys"></div>
+        <div id="reveal" hidden>
+          <p>只显示这一次。关掉页面前把它抄到要用的地方。</p>
+          <code class="secret" id="secret"></code>
+          <button class="quiet" id="copy" type="button">复制</button>
+        </div>
+        <form id="issue">
+          <input id="key-name" maxlength="32" placeholder="这把钥匙给谁用，例如笔记本" required>
+          <button type="submit">签发</button>
+        </form>
+        <p id="key-error" class="warn"></p>
+      </section>
+    </div>
+  </main>
+  <script>
+    const STORAGE = "smart-home-token";
+    const gate = document.querySelector("#gate");
+    const board = document.querySelector("#board");
+    const gateError = document.querySelector("#gate-error");
+    const tokenInput = document.querySelector("#token");
+    const refreshButton = document.querySelector("#refresh");
+    const leaveButton = document.querySelector("#leave");
+
+    function token() {
+      return sessionStorage.getItem(STORAGE) || "";
+    }
+
+    function headers() {
+      return { Authorization: "Bearer " + token() };
+    }
+
+    function showGate(message) {
+      board.hidden = true;
+      refreshButton.hidden = true;
+      leaveButton.hidden = true;
+      gate.hidden = false;
+      gateError.textContent = message || "";
+      tokenInput.focus();
+    }
+
+    function showBoard() {
+      gate.hidden = true;
+      board.hidden = false;
+      refreshButton.hidden = false;
+      leaveButton.hidden = false;
+    }
+
+    async function readJson(response) {
+      try {
+        return await response.json();
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function cloudText(body, deviceCount) {
+      if (!body.logged_in) {
+        return "应用机还没有登录米家。这里还看不到设备。";
+      }
+      if (!body.refresh_ok) {
+        return "云端登录还在，但令牌刷新失败。先别信下面的数字。";
+      }
+      const online = deviceCount.online;
+      const offline = deviceCount.offline;
+      return "云端已登录，令牌刷新正常。" + online + " 台在线，" + offline + " 台离线。";
+    }
+
+    function score(prop) {
+      const text = (prop.description || "") + " " + (prop.unit || "");
+      if (/设定|目标|target/i.test(text) && /温|temp/i.test(text)) return 0;
+      if (/温|temp|celsius/i.test(text)) return 1;
+      if (prop.format === "bool" || /开关|switch|power/i.test(text)) return 2;
+      return 3;
+    }
+
+    function formatValue(prop) {
+      const choices = prop.value_list || [];
+      const found = choices.find((item) => item.value === prop.value);
+      if (found && found.description) return found.description;
+      if (typeof prop.value === "boolean") return prop.value ? "开" : "关";
+      const unit = prop.unit || "";
+      if (unit === "celsius" || unit === "°C") return prop.value + "°C";
+      if (unit === "percentage") return prop.value + "%";
+      if (unit && unit !== "none") return prop.value + " " + unit;
+      return String(prop.value);
+    }
+
+    function labelOf(prop) {
+      return prop.description || ("属性 " + prop.siid + "." + prop.piid);
+    }
+
+    function renderRooms(rooms) {
+      const root = document.querySelector("#rooms");
+      root.replaceChildren();
+      const counts = { online: 0, offline: 0 };
+      if (!rooms.length) {
+        const empty = document.createElement("p");
+        empty.className = "note";
+        empty.textContent = "这个家庭下没有设备。";
+        root.append(empty);
+        return counts;
+      }
+      for (const room of rooms) {
+        const section = document.createElement("section");
+        section.className = "room";
+        const heading = document.createElement("h2");
+        heading.textContent = room.room;
+        section.append(heading);
+        for (const device of room.devices) {
+          if (device.online) counts.online += 1;
+          else counts.offline += 1;
+          const props = device.props || [];
+          const ranked = props.map((prop, index) => ({ prop, index, rank: score(prop) }));
+          ranked.sort((a, b) => a.rank - b.rank || a.index - b.index);
+          const primary = ranked.length ? ranked[0].prop : null;
+          const article = document.createElement("article");
+          article.className = "device";
+          const main = document.createElement("div");
+          main.className = "device-main";
+          const identity = document.createElement("div");
+          const name = document.createElement("h3");
+          name.textContent = device.name || device.did;
+          identity.append(name);
+          if (device.model) {
+            const model = document.createElement("p");
+            model.className = "model";
+            model.textContent = device.model;
+            identity.append(model);
+          }
+          const presence = document.createElement("p");
+          presence.className = "presence";
+          const led = document.createElement("i");
+          led.className = device.online ? "led on" : "led";
+          presence.append(led, document.createTextNode(device.online ? "在线" : "离线"));
+          identity.append(presence);
+          const reading = document.createElement("p");
+          reading.className = primary && device.online ? "reading" : "reading idle";
+          reading.textContent = primary ? formatValue(primary) : "—";
+          main.append(identity, reading);
+          article.append(main);
+          const rest = document.createElement("p");
+          rest.className = "rest";
+          for (const prop of props) {
+            if (primary && prop === primary) continue;
+            const span = document.createElement("span");
+            span.textContent = labelOf(prop) + " " + formatValue(prop);
+            rest.append(span);
+          }
+          if (rest.childNodes.length) article.append(rest);
+          section.append(article);
+        }
+        root.append(section);
+      }
+      return counts;
+    }
+
+    function renderScenes(scenes) {
+      const root = document.querySelector("#scenes");
+      root.replaceChildren();
+      if (!scenes.length) {
+        const empty = document.createElement("p");
+        empty.className = "note";
+        empty.textContent = "没有手动场景。";
+        root.append(empty);
+        return;
+      }
+      for (const scene of scenes) {
+        const row = document.createElement("p");
+        row.className = "scene";
+        row.textContent = scene.room
+          ? scene.scene_name + "，" + scene.room
+          : scene.scene_name;
+        root.append(row);
+      }
+    }
+
+    function renderKeys(payload) {
+      const root = document.querySelector("#keys");
+      const issue = document.querySelector("#issue");
+      root.replaceChildren();
+      const broken = payload.keys_unreadable === true;
+      issue.hidden = broken;
+      if (broken) {
+        const warn = document.createElement("p");
+        warn.className = "warn";
+        warn.textContent = "调用令牌文件读不了。先不要签发新的。";
+        root.append(warn);
+      }
+      for (const key of payload.keys || []) {
+        const row = document.createElement("div");
+        row.className = "key";
+        const text = document.createElement("div");
+        const name = document.createElement("strong");
+        name.textContent = key.name;
+        text.append(name);
+        const detail = document.createElement("p");
+        if (!key.revocable) {
+          detail.textContent = "写在服务器的环境文件里，这里不能查看，也不能删除。";
+        } else {
+          const when = new Date(key.created * 1000);
+          detail.textContent = "末四位 " + key.hint + "，" + when.toLocaleString("zh-CN", { hour12: false });
+        }
+        text.append(detail);
+        row.append(text);
+        if (key.revocable) {
+          const button = document.createElement("button");
+          button.className = "quiet";
+          button.type = "button";
+          button.textContent = "撤回";
+          button.addEventListener("click", () => armRevoke(button, key.id));
+          row.append(button);
+        }
+        root.append(row);
+      }
+    }
+
+    function armRevoke(button, id) {
+      if (button.dataset.arm !== "1") {
+        button.dataset.arm = "1";
+        button.textContent = "确认撤回";
+        return;
+      }
+      revoke(id);
+    }
+
+    async function load() {
+      refreshButton.disabled = true;
+      document.querySelector("#cloud").textContent = "正在问云端要当前状态。";
+      let snapshotResponse;
+      let keysResponse;
+      try {
+        [snapshotResponse, keysResponse] = await Promise.all([
+          fetch("/api/snapshot", { headers: headers() }),
+          fetch("/api/keys", { headers: headers() }),
+        ]);
+      } catch (error) {
+        showGate("连不上服务。");
+        refreshButton.disabled = false;
+        return;
+      }
+      if (snapshotResponse.status === 401 || keysResponse.status === 401) {
+        sessionStorage.removeItem(STORAGE);
+        showGate("令牌不对。");
+        refreshButton.disabled = false;
+        return;
+      }
+      showBoard();
+      const snapshot = await readJson(snapshotResponse);
+      const keys = await readJson(keysResponse);
+      if (!snapshotResponse.ok || !snapshot) {
+        const code = snapshot && snapshot.error ? snapshot.error.code : "";
+        const known = {
+          cloud_failed: "云端没有回应。",
+          refresh_failed: "登录状态刷新失败。",
+          not_logged_in: "应用机还没有登录米家。",
+          home_not_found: "环境文件里的家庭对不上。",
+        };
+        document.querySelector("#cloud").textContent = known[code] || "状态没有读出来。";
+        document.querySelector("#rooms").replaceChildren();
+        document.querySelector("#scenes").replaceChildren();
+      } else if (!snapshot.logged_in) {
+        document.querySelector("#title").textContent = "家里";
+        document.querySelector("#cloud").textContent = cloudText(snapshot, { online: 0, offline: 0 });
+        document.querySelector("#rooms").replaceChildren();
+        document.querySelector("#scenes").replaceChildren();
+      } else {
+        document.querySelector("#title").textContent = snapshot.home_name || "家里";
+        const counts = renderRooms(snapshot.rooms || []);
+        document.querySelector("#cloud").textContent = cloudText(snapshot, counts);
+        renderScenes(snapshot.scenes || []);
+      }
+      if (keysResponse.ok && keys) renderKeys(keys);
+      refreshButton.disabled = false;
+    }
+
+    async function revoke(id) {
+      document.querySelector("#key-error").textContent = "";
+      const response = await fetch("/api/keys/" + id, { method: "DELETE", headers: headers() });
+      if (response.status === 401) {
+        sessionStorage.removeItem(STORAGE);
+        showGate("令牌不对。");
+        return;
+      }
+      if (!response.ok) {
+        document.querySelector("#key-error").textContent = "没有撤回。";
+        return;
+      }
+      document.querySelector("#reveal").hidden = true;
+      document.querySelector("#secret").textContent = "";
+      await load();
+    }
+
+    document.querySelector("#gate").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const value = tokenInput.value.trim();
+      if (!value) {
+        gateError.textContent = "先贴上令牌。";
+        return;
+      }
+      sessionStorage.setItem(STORAGE, value);
+      tokenInput.value = "";
+      gateError.textContent = "";
+      load();
+    });
+
+    document.querySelector("#issue").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const name = document.querySelector("#key-name").value.trim();
+      document.querySelector("#key-error").textContent = "";
+      const response = await fetch("/api/keys", {
+        method: "POST",
+        headers: { ...headers(), "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const body = await readJson(response);
+      if (response.status === 401) {
+        sessionStorage.removeItem(STORAGE);
+        showGate("令牌不对。");
+        return;
+      }
+      if (response.status === 409) {
+        document.querySelector("#key-error").textContent = "调用令牌已经有 20 把了。先撤回不用的。";
+        return;
+      }
+      if (!response.ok || !body || !body.token) {
+        document.querySelector("#key-error").textContent = "没有签发。";
+        return;
+      }
+      document.querySelector("#key-name").value = "";
+      document.querySelector("#secret").textContent = body.token;
+      document.querySelector("#reveal").hidden = false;
+      await load();
+    });
+
+    document.querySelector("#copy").addEventListener("click", async () => {
+      const value = document.querySelector("#secret").textContent;
+      try {
+        await navigator.clipboard.writeText(value);
+        document.querySelector("#copy").textContent = "已复制";
+      } catch (error) {
+        document.querySelector("#copy").textContent = "选中上面的文字复制";
+      }
+    });
+
+    refreshButton.addEventListener("click", () => load());
+    leaveButton.addEventListener("click", () => {
+      sessionStorage.removeItem(STORAGE);
+      document.querySelector("#reveal").hidden = true;
+      document.querySelector("#secret").textContent = "";
+      showGate("");
+    });
+
+    if (token()) load();
+  </script>
+</body>
+</html>

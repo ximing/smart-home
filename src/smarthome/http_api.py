@@ -5,11 +5,19 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from pathlib import Path
 
 from aiohttp import web
 
-from smarthome.config import Settings
-from smarthome.http_auth import WWW_AUTHENTICATE, is_authorized
+from smarthome.api_keys import (
+    KeyStoreError,
+    create_key,
+    delete_key,
+    read_keys,
+    token_accepted,
+)
+from smarthome.config import Settings, effective_home_id
+from smarthome.http_auth import WWW_AUTHENTICATE, bearer_value, is_authorized
 from smarthome.miot_session import (
     app_log,
     initial_refresh_ok,
@@ -20,6 +28,17 @@ from smarthome.miot_session import (
 from smarthome.names import match_candidates, text_contains
 
 _ACCESS = logging.getLogger("smarthome.access")
+_CONSOLE = Path(__file__).with_name("console.html").read_text(encoding="utf-8")
+_MAX_PROPS = 20
+_PROP_CHUNK = 8
+_PUBLIC = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+_PAGE = {
+    **_PUBLIC,
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+        "connect-src 'self'; base-uri 'none'; form-action 'self'"
+    ),
+}
 
 
 def _dumps(data: object) -> str:
@@ -409,7 +428,7 @@ async def _load_home(client, settings: Settings):
     )
     if error is not None:
         return None, error
-    home = find_home(homes, settings.home_id)
+    home = find_home(homes, effective_home_id(settings))
     if home is None:
         app_log("get_homes", "home_not_found")
         return None, json_error(409, "home_not_found", "home not found")
@@ -499,7 +518,7 @@ async def status(request: web.Request) -> web.Response:
     return json_ok(
         {
             "logged_in": signed_in,
-            "home_id": settings.home_id,
+            "home_id": effective_home_id(settings),
             "refresh_ok": refresh_ok,
         }
     )
@@ -833,6 +852,391 @@ async def run_scene(request: web.Request) -> web.Response:
     return json_ok({"ok": True})
 
 
+def _public_scalar(value: object) -> object | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            return None
+        return value
+    if isinstance(value, str) and len(value) <= 200:
+        return value
+    return None
+
+
+def _public_choices(value: object) -> list[dict]:
+    if not isinstance(value, list):
+        return []
+    choices: list[dict] = []
+    for entry in value:
+        if not isinstance(entry, dict):
+            continue
+        scalar = _public_scalar(entry.get("value"))
+        if scalar is None:
+            continue
+        description = _text(entry.get("description")) or _text(entry.get("name"))
+        choices.append({"value": scalar, "description": description})
+    return choices
+
+
+def _group_rooms(devices: list[dict]) -> list[dict]:
+    buckets: dict[str, list[dict]] = {}
+    for device in devices:
+        room = device["room"] or "未分区"
+        buckets.setdefault(room, []).append(
+            {
+                "did": device["did"],
+                "name": device["name"],
+                "model": device["model"],
+                "online": device["online"],
+                "props": device["props"],
+            }
+        )
+    names = sorted(buckets, key=lambda name: (name == "未分区", name))
+    rooms: list[dict] = []
+    for name in names:
+        rows = sorted(buckets[name], key=lambda row: (row["name"], row["did"]))
+        rooms.append({"room": name, "devices": rows})
+    return rooms
+
+
+async def _read_props(client, did: str, items: list[dict]) -> list[dict]:
+    from miot.types import MIoTGetPropertyParam
+
+    found: dict[tuple[int, int], object] = {}
+    for start in range(0, len(items), _PROP_CHUNK):
+        chunk = items[start : start + _PROP_CHUNK]
+        params = [
+            MIoTGetPropertyParam(did=did, siid=item["siid"], piid=item["piid"])
+            for item in chunk
+        ]
+        results, error = await _invoke("get_props", client.get_props_async, params)
+        if error is not None or not isinstance(results, list):
+            continue
+        for result in results:
+            mapped = _result_mapping(result)
+            if mapped is None or not _code_ok(mapped.get("code")) or "value" not in mapped:
+                continue
+            value = _public_scalar(mapped.get("value"))
+            if value is None:
+                continue
+            for item in chunk:
+                key = (item["siid"], item["piid"])
+                if key in found:
+                    continue
+                if _ids_agree(
+                    mapped,
+                    {"did": did, "siid": item["siid"], "piid": item["piid"]},
+                    required=True,
+                ):
+                    found[key] = value
+                    break
+    public: list[dict] = []
+    for item in items:
+        key = (item["siid"], item["piid"])
+        if key not in found:
+            continue
+        public.append(
+            {
+                "siid": item["siid"],
+                "piid": item["piid"],
+                "description": _text(item.get("description")),
+                "unit": _text(item.get("unit")),
+                "format": _text(item.get("format")),
+                "value": found[key],
+                "value_list": _public_choices(item.get("value_list")),
+            }
+        )
+    return public
+
+
+async def snapshot(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    signed_in = logged_in(settings.state_dir)
+    if not signed_in:
+        return json_ok(
+            {
+                "logged_in": False,
+                "refresh_ok": False,
+                "home_id": effective_home_id(settings),
+                "home_name": "",
+                "rooms": [],
+                "scenes": [],
+            }
+        )
+    client, error = await _prepare(request)
+    if error is not None:
+        return error
+    home, error = await _load_home(client, settings)
+    if error is not None:
+        return error
+    rows, raw_devices, error = await _load_devices(client, home)
+    if error is not None:
+        return error
+    scenes, _originals, error = await _load_scenes(client, home)
+    if error is not None:
+        return error
+    devices: list[dict] = []
+    specs: dict[str, list[dict] | None] = {}
+    raw_map = raw_devices if isinstance(raw_devices, dict) else {}
+    for row in rows:
+        raw = _find_raw(raw_map, row["did"])
+        urn = _text(_field(raw, "urn")) if raw is not None else ""
+        props: list[dict] = []
+        if urn:
+            if urn not in specs:
+                specs[urn] = await _spec_for(request, client, urn)
+            items = specs[urn] or []
+            readable = [
+                item
+                for item in items
+                if item.get("kind") == "prop" and item.get("readable") is True
+            ][:_MAX_PROPS]
+            if readable:
+                props = await _read_props(client, row["did"], readable)
+        shown = _public_device(row)
+        shown["props"] = props
+        devices.append(shown)
+    pair = _home_pair(home)
+    scene_rows = [
+        {
+            "scene_id": scene["scene_id"],
+            "scene_name": scene["scene_name"],
+            "room": scene["room"],
+        }
+        for scene in scenes
+    ]
+    scene_rows.sort(key=lambda scene: (scene["scene_name"], scene["scene_id"]))
+    return json_ok(
+        {
+            "logged_in": True,
+            "refresh_ok": bool(request.app["runtime"]["refresh_ok"]),
+            "home_id": effective_home_id(settings),
+            "home_name": pair[1] if pair is not None else "",
+            "rooms": _group_rooms(devices),
+            "scenes": scene_rows,
+        }
+    )
+
+
+def _clean_key_name(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    if any(ord(char) < 32 for char in value):
+        return None
+    name = value.strip()
+    if name == "" or len(name) > 32:
+        return None
+    return name
+
+
+def _env_key() -> dict:
+    return {
+        "id": "env",
+        "name": "环境令牌",
+        "hint": "",
+        "created": None,
+        "revocable": False,
+    }
+
+
+def _named_key(row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "hint": row["hint"],
+        "created": row["created"],
+        "revocable": True,
+    }
+
+
+async def list_keys(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    stored = read_keys(settings.state_dir)
+    if stored is None:
+        app_log("keys", "keys_failed")
+        return json_ok({"keys": [_env_key()], "keys_unreadable": True})
+    named = [_named_key(row) for row in stored]
+    return json_ok({"keys": [_env_key(), *named]})
+
+
+async def issue_key(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    try:
+        body = await request.json()
+    except Exception:
+        return json_error(400, "bad_request", "bad request")
+    if not isinstance(body, dict):
+        return json_error(400, "bad_request", "bad request")
+    name = _clean_key_name(body.get("name"))
+    if name is None:
+        return json_error(400, "bad_request", "bad request")
+    try:
+        created = create_key(settings.state_dir, name)
+    except KeyStoreError as exc:
+        if exc.code == "too_many":
+            return json_error(409, "too_many", "too many")
+        app_log("keys", "keys_failed")
+        return json_error(500, "internal", "internal")
+    return json_ok(
+        {
+            "id": created["id"],
+            "name": created["name"],
+            "hint": created["hint"],
+            "created": created["created"],
+            "token": created["token"],
+        }
+    )
+
+
+async def revoke_key(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    key_id = request.match_info.get("key_id", "")
+    if len(key_id) != 16 or any(char not in "0123456789abcdef" for char in key_id):
+        return json_error(404, "not_found", "not found")
+    try:
+        removed = delete_key(settings.state_dir, key_id)
+    except KeyStoreError:
+        app_log("keys", "keys_failed")
+        return json_error(500, "internal", "internal")
+    if not removed:
+        return json_error(404, "not_found", "not found")
+    return json_ok({"ok": True})
+
+
+def _web_dist() -> Path | None:
+    import os
+
+    raw = os.environ.get("SMART_HOME_WEB_DIST", "").strip()
+    if raw == "":
+        return None
+    path = Path(raw)
+    if not (path / "index.html").is_file():
+        return None
+    return path
+
+
+async def console_page(_request: web.Request) -> web.Response:
+    return web.Response(
+        text=_CONSOLE, content_type="text/html", charset="utf-8", headers=_PAGE
+    )
+
+
+async def spa_index(_request: web.Request) -> web.Response:
+    dist = _web_dist()
+    if dist is None:
+        return await console_page(_request)
+    return web.FileResponse(dist / "index.html", headers=_PAGE)
+
+
+async def account_me(request: web.Request) -> web.Response:
+    from smarthome.config import effective_home_id
+    from smarthome.miot_session import logged_in
+    from smarthome.oidc import me_body
+
+    user = request.get("user")
+    settings: Settings = request.app["settings"]
+    linked = logged_in(settings.state_dir)
+    return json_ok(me_body(user if isinstance(user, dict) else None, linked, effective_home_id(settings)))
+
+
+async def xiaomi_begin(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    if not settings.redirect_allowed():
+        return json_error(400, "bad_request", "bad request")
+    from smarthome.miot_session import load_or_create_uuid, open_oauth_client
+
+    device_uuid = load_or_create_uuid(settings.state_dir)
+    oauth = open_oauth_client(settings.redirect_uri, device_uuid)
+    try:
+        url = oauth.gen_auth_url()
+    finally:
+        deinit = getattr(type(oauth), "deinit_async", None)
+        if deinit is not None:
+            try:
+                await oauth.deinit_async()
+            except Exception:
+                pass
+    return json_ok({"url": url})
+
+
+async def xiaomi_finish(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        return json_error(400, "bad_request", "bad request")
+    if not isinstance(body, dict) or not isinstance(body.get("redirect"), str):
+        return json_error(400, "bad_request", "bad request")
+    settings: Settings = request.app["settings"]
+    from smarthome.xiaomi_oauth import accept_redirect, choose_home
+
+    try:
+        homes, client = await accept_redirect(settings, body["redirect"])
+    except Exception:
+        app_log("xiaomi", "login_failed")
+        return json_error(400, "login_failed", "login failed")
+    previous = request.app.get("client")
+    if previous is not None:
+        close = getattr(type(previous), "deinit_async", None)
+        if close is not None:
+            try:
+                await previous.deinit_async()
+            except Exception:
+                pass
+    request.app["client"] = client
+    request.app["runtime"]["refresh_ok"] = True
+    chosen = body.get("home_id")
+    home_id = choose_home(settings, homes, chosen if isinstance(chosen, str) else None)
+    if home_id is None:
+        return json_ok({"linked": True, "choose_home": homes})
+    return json_ok({"linked": True, "home_id": home_id})
+
+
+async def xiaomi_pick(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        return json_error(400, "bad_request", "bad request")
+    if not isinstance(body, dict) or not isinstance(body.get("home_id"), str):
+        return json_error(400, "bad_request", "bad request")
+    settings: Settings = request.app["settings"]
+    from smarthome.miot_session import write_home_id
+
+    home_id = body["home_id"].strip()
+    if home_id == "":
+        return json_error(400, "bad_request", "bad request")
+    write_home_id(settings.state_dir, home_id)
+    return json_ok({"home_id": home_id})
+
+
+async def _startup(app: web.Application) -> None:
+    from aiohttp import ClientSession
+
+    from smarthome.db import open_pool
+
+    app["http"] = ClientSession(timeout=__import__("aiohttp").ClientTimeout(total=20))
+    try:
+        app["db"] = await open_pool()
+    except Exception:
+        app_log("db", "db_failed")
+        app["db"] = None
+
+
+async def _cleanup(app: web.Application) -> None:
+    from smarthome.db import close_pool
+
+    await close_pool(app.get("db"))
+    http = app.get("http")
+    if http is not None:
+        await http.close()
+
+
+async def favicon(_request: web.Request) -> web.Response:
+    return web.Response(status=204, headers=_PUBLIC)
+
+
 @web.middleware
 async def access_middleware(request: web.Request, handler):
     try:
@@ -847,29 +1251,79 @@ async def access_middleware(request: web.Request, handler):
     return response
 
 
+def _open_page(request: web.Request) -> bool:
+    if request.method != "GET":
+        return False
+    if request.path in {"/", "/favicon.ico", "/console"}:
+        return True
+    if request.path.startswith("/assets/"):
+        return True
+    if request.path.startswith("/api/auth/oidc/"):
+        return True
+    return False
+
+
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
+    if _open_page(request):
+        return await handler(request)
     settings: Settings = request.app["settings"]
     header = request.headers.get("Authorization")
-    if not is_authorized(header, settings.token):
-        return json_error(
-            401,
-            "unauthorized",
-            "unauthorized",
-            headers={"WWW-Authenticate": WWW_AUTHENTICATE},
-        )
-    return await handler(request)
+    if is_authorized(header, settings.token):
+        return await handler(request)
+    provided = bearer_value(header)
+    if provided is not None and token_accepted(settings.state_dir, provided):
+        return await handler(request)
+    from smarthome.oidc import current_user
+
+    user = await current_user(request)
+    if user is not None:
+        request["user"] = user
+        return await handler(request)
+    return json_error(
+        401,
+        "unauthorized",
+        "unauthorized",
+        headers={"WWW-Authenticate": WWW_AUTHENTICATE},
+    )
 
 
 def create_app(settings: Settings, client) -> web.Application:
     """Build the app. Tests bind it themselves; serve does not relax the port."""
+    from smarthome.oidc import begin, finish, logout, status_body
+
     silence_miot_cloud()
     app = web.Application(middlewares=[access_middleware, auth_middleware])
     app["settings"] = settings
     app["client"] = client
+    app["db"] = None
     app["runtime"] = {"refresh_ok": initial_refresh_ok(settings.state_dir)}
+    app.on_startup.append(_startup)
+    app.on_cleanup.append(_cleanup)
+
+    async def oidc_status(_request: web.Request) -> web.Response:
+        return json_ok(status_body())
+
+    app.router.add_get("/", spa_index, allow_head=False)
+    app.router.add_get("/console", console_page, allow_head=False)
+    app.router.add_get("/favicon.ico", favicon, allow_head=False)
+    app.router.add_get("/api/auth/oidc/status", oidc_status, allow_head=False)
+    app.router.add_get("/api/auth/oidc/start", begin, allow_head=False)
+    app.router.add_get("/api/auth/oidc/callback", finish, allow_head=False)
+    app.router.add_get("/api/auth/logout", logout, allow_head=False)
+    app.router.add_get("/api/me", account_me, allow_head=False)
+    app.router.add_post("/api/xiaomi/begin", xiaomi_begin)
+    app.router.add_post("/api/xiaomi/finish", xiaomi_finish)
+    app.router.add_post("/api/xiaomi/home", xiaomi_pick)
+    dist = _web_dist()
+    if dist is not None and (dist / "assets").is_dir():
+        app.router.add_static("/assets", dist / "assets", show_index=False)
     app.router.add_get("/health", health, allow_head=False)
     app.router.add_get("/api/status", status, allow_head=False)
+    app.router.add_get("/api/snapshot", snapshot, allow_head=False)
+    app.router.add_get("/api/keys", list_keys, allow_head=False)
+    app.router.add_post("/api/keys", issue_key)
+    app.router.add_delete("/api/keys/{key_id}", revoke_key)
     app.router.add_get("/api/devices", list_devices, allow_head=False)
     app.router.add_get("/api/devices/{did}", device_detail, allow_head=False)
     app.router.add_get("/api/props", get_props, allow_head=False)
