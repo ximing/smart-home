@@ -6,6 +6,12 @@
 
 技能脚本读 `SMART_HOME_BASE_URL` 和 `SMART_HOME_TOKEN`。去掉尾部斜杠之后，远端只接受 `https://`，本机验收只接受精确的 `http://127.0.0.1:8300`。其它地址在打开连接之前失败，并且不打印令牌。
 
+## 状态页
+
+浏览器打开服务根路径。本机是 `http://127.0.0.1:8300/`，远端是部署好的 HTTPS。页面只读：按房间显示设备在线状态和可读属性的当前值，用来核对助手的修改。不在页面上登录小米，也不在页面上改设备。
+
+进入时贴上 `SMART_HOME_TOKEN`，或贴一把在页面上签发的调用令牌。令牌只留在当前标签页。环境令牌不能在页面上查看或删除。签发出来的命名令牌明文只出现一次，撤回后立即失效。小米账号仍用应用机上的 `smart-home login`。
+
 ## 开发机
 
 开发机没有家里的小米账号。登录写在应用机的第 1 步。
@@ -36,7 +42,7 @@ uv run pytest
 
 ## 线上
 
-镜像由 GitHub Actions 推到 `ghcr.io/ximing/smart-home:stable`，只构建 `linux/amd64`。应用机使用 `docker-compose.prod.yml`：容器走宿主机网络，进程只听 `127.0.0.1:8300`，同目录的 Caddy 把 `18300` 转到这个地址。入口机把 `https://smarthome.aimo.plus` 反代到应用机的 `18300`。源站地址只写在入口机本地的 upstream 文件里。
+镜像由 GitHub Actions 推到 `ghcr.io/ximing/smart-home:stable`，只构建 `linux/amd64`。应用机使用 `docker-compose.prod.yml`：容器走宿主机网络，进程只听 `127.0.0.1:8300`，同目录的 Caddy 把 `13018` 转到这个地址。入口机把 `https://smarthome.aimo.plus` 反代到应用机的 `13018`。源站地址只写在入口机本地的 upstream 文件里。
 
 令牌、家庭 id 和 `oauth.json` 只在应用机上。状态目录是 `/var/lib/smart-home`，属主 `10001:10001`。登录：
 
