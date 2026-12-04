@@ -1,0 +1,40 @@
+# 应用机上使用。密钥放在同目录 .env，权限 0600，不要提交。
+# 进程经宿主机网络只听 127.0.0.1:8300。Caddy 听 18300，给入口机反代。
+# 状态目录挂载到 /var/lib/smart-home，属主 10001:10001，目录 0700。
+
+services:
+  smart-home:
+    image: ghcr.io/ximing/smart-home:${SMART_HOME_IMAGE_TAG:-stable}
+    network_mode: host
+    env_file: .env
+    user: "10001:10001"
+    volumes:
+      - /var/lib/smart-home:/var/lib/smart-home
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import urllib.error, urllib.request
+          try:
+              urllib.request.urlopen("http://127.0.0.1:8300/health", timeout=3)
+          except urllib.error.HTTPError as exc:
+              raise SystemExit(0 if exc.code == 401 else 1)
+          except Exception:
+              raise SystemExit(1)
+          raise SystemExit(0)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  proxy:
+    image: caddy:2
+    network_mode: host
+    volumes:
+      - ./deploy/Caddyfile.example:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - smart-home
+    restart: unless-stopped

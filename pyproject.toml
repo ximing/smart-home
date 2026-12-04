@@ -1,0 +1,23 @@
+[project]
+name = "smart-home"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "miloco-miot @ git+https://github.com/XiaoMi/xiaomi-miloco.git@b772b5bc22c12bb33d0548d24d1a3b57b25419f4#subdirectory=backend/miot",
+]
+
+[project.scripts]
+smart-home = "smarthome.cli:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/smarthome"]

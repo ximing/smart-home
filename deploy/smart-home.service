@@ -1,0 +1,24 @@
+# Dedicated system user, not a login account. Create it before enabling, for example:
+#   useradd --system --home-dir /var/lib/smart-home --shell /usr/sbin/nologin smart-home
+# StateDirectory creates /var/lib/smart-home and gives it to that user.
+# WorkingDirectory /opt/smart-home is the example checkout; it must be owned by the same user.
+
+[Unit]
+Description=Home device control on loopback
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=smart-home
+WorkingDirectory=/opt/smart-home
+EnvironmentFile=/etc/smart-home.env
+StateDirectory=smart-home
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/smart-home/.venv/bin/smart-home serve
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
