@@ -22,8 +22,10 @@ ENV UV_PYTHON=3.11.16 \
     PATH="/opt/smart-home/.venv/bin:${PATH}" \
     SMART_HOME_STATE_DIR=/var/lib/smart-home
 
-RUN uv python install 3.11.16 \
-    && uv sync --frozen --no-dev --no-cache
+# 当前 uv 的 Linux 解释器索引只提供 3.11.18，不再提供 3.11.16。
+# 开发机的 .python-version 仍是 3.11.16。两边都在 >=3.11,<3.12 里。
+RUN uv python install 3.11.18 \
+    && uv sync --frozen --no-dev --no-cache --python 3.11.18
 
 EXPOSE 8300
 
