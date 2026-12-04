@@ -47,9 +47,8 @@ def _secure(origin: str) -> bool:
     return origin.startswith("https://")
 
 
-def _cookie(name: str, value: str, origin: str, max_age: int) -> dict:
+def _cookie_args(origin: str, max_age: int) -> dict:
     return {
-        name: value,
         "max_age": max_age,
         "httponly": True,
         "secure": _secure(origin),
@@ -146,7 +145,7 @@ async def begin(request: web.Request) -> web.Response:
         }
     )
     response = web.HTTPFound(str(query))
-    response.set_cookie(**_cookie(TXN_COOKIE, state, settings["WEB_ORIGIN"], 600))
+    response.set_cookie(TXN_COOKIE, state, **_cookie_args(settings["WEB_ORIGIN"], 600))
     return response
 
 
@@ -225,7 +224,7 @@ async def finish(request: web.Request) -> web.Response:
     response = web.HTTPFound(f"{origin}/")
     response.del_cookie(TXN_COOKIE, path="/")
     response.set_cookie(
-        **_cookie(SESSION_COOKIE, session_id, origin, SESSION_DAYS * 24 * 3600)
+        SESSION_COOKIE, session_id, **_cookie_args(origin, SESSION_DAYS * 24 * 3600)
     )
     return response
 
