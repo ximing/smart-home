@@ -39,6 +39,13 @@ _PAGE = {
         "connect-src 'self'; base-uri 'none'; form-action 'self'"
     ),
 }
+_SPA = {
+    **_PUBLIC,
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; "
+        "connect-src 'self'; base-uri 'self'; form-action 'self'"
+    ),
+}
 
 
 def _dumps(data: object) -> str:
@@ -1128,7 +1135,7 @@ async def spa_index(_request: web.Request) -> web.Response:
     dist = _web_dist()
     if dist is None:
         return await console_page(_request)
-    return web.FileResponse(dist / "index.html", headers=_PAGE)
+    return web.FileResponse(dist / "index.html", headers=_SPA)
 
 
 async def account_me(request: web.Request) -> web.Response:
