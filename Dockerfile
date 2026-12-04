@@ -16,16 +16,15 @@ RUN chown -R smart-home:smart-home /opt/smart-home
 
 USER smart-home
 
-ENV UV_PYTHON=3.11.16 \
-    UV_PYTHON_INSTALL_DIR=/opt/smart-home/.python \
+ENV UV_PYTHON_DOWNLOADS=never \
     UV_LINK_MODE=copy \
     PATH="/opt/smart-home/.venv/bin:${PATH}" \
     SMART_HOME_STATE_DIR=/var/lib/smart-home
 
-# 当前 uv 的 Linux 解释器索引只提供 3.11.18，不再提供 3.11.16。
-# 开发机的 .python-version 仍是 3.11.16。两边都在 >=3.11,<3.12 里。
-RUN uv python install 3.11.18 \
-    && uv sync --frozen --no-dev --no-cache --python 3.11.18
+# 基础镜像自带 CPython 3.11。uv 镜像里的解释器索引已经没有 3.11.16，
+# 所以这里直接用镜像里的 python，不再下载。开发机的 .python-version 仍是 3.11.16。
+RUN python3.11 --version \
+    && uv sync --frozen --no-dev --no-cache --python /usr/local/bin/python3.11
 
 EXPOSE 8300
 
