@@ -10,6 +10,13 @@ export type Me = {
   xiaomi: { linked: boolean; home_id: string };
 };
 
+export type DeviceRow = {
+  did: string;
+  name: string;
+  room: string;
+  online: boolean;
+};
+
 async function readJson(response: Response): Promise<Record<string, unknown>> {
   const text = await response.text();
   if (text === "") return {};
@@ -21,6 +28,7 @@ export class HomeService extends Service {
   enabled = false;
   redirect = "";
   homes: HomeChoice[] = [];
+  devices: DeviceRow[] = [];
 
   setRedirect(value: string) {
     this.redirect = value;
@@ -33,9 +41,35 @@ export class HomeService extends Service {
     const response = await fetch("/api/me", { credentials: "include" });
     if (response.status === 401) {
       this.me = null;
+      this.devices = [];
       return;
     }
     this.me = (await readJson(response)) as Me;
+    const linked = this.me.xiaomi.linked && this.me.xiaomi.home_id !== "pending";
+    if (linked) {
+      await this.loadDevices();
+    } else {
+      this.devices = [];
+    }
+  }
+
+  async loadDevices() {
+    const response = await fetch("/api/devices", { credentials: "include" });
+    const body = await readJson(response);
+    if (!response.ok) {
+      const error = body.error as { message?: string } | undefined;
+      throw new Error(error?.message || "设备列表没有取到");
+    }
+    const rows = Array.isArray(body.devices) ? body.devices : [];
+    this.devices = rows.map((row) => {
+      const item = row as Record<string, unknown>;
+      return {
+        did: String(item.did ?? ""),
+        name: String(item.name ?? ""),
+        room: String(item.room ?? ""),
+        online: item.online === true,
+      };
+    });
   }
 
   async startXiaomi() {

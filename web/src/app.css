@@ -65,3 +65,29 @@ textarea {
 .error {
   color: #8a2b1a;
 }
+
+.room {
+  margin-top: 1.6rem;
+}
+
+.room h2 {
+  font-size: 1.05rem;
+  font-weight: 500;
+  margin: 0 0 0.2rem;
+}
+
+.device {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid #e4ddd0;
+}
+
+.online {
+  color: #2f6b45;
+}
+
+.offline {
+  color: #8a8175;
+}

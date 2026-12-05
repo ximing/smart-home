@@ -2,6 +2,33 @@ import { useEffect } from "react";
 import { bindServices, observer, useService } from "@rabjs/react";
 import { HomeService } from "./home.service";
 
+const DeviceList = observer(function DeviceList({ home }: { home: HomeService }) {
+  const rooms: string[] = [];
+  for (const device of home.devices) {
+    const room = device.room || "未分区";
+    if (!rooms.includes(room)) rooms.push(room);
+  }
+  return (
+    <section>
+      {rooms.map((room) => (
+        <div className="room" key={room}>
+          <h2>{room}</h2>
+          {home.devices
+            .filter((device) => (device.room || "未分区") === room)
+            .map((device) => (
+              <div className="device" key={device.did}>
+                <span>{device.name || device.did}</span>
+                <span className={device.online ? "online" : "offline"}>
+                  {device.online ? "在线" : "离线"}
+                </span>
+              </div>
+            ))}
+        </div>
+      ))}
+    </section>
+  );
+});
+
 const HomeContent = observer(function HomeContent() {
   const home = useService(HomeService);
 
@@ -53,6 +80,8 @@ const HomeContent = observer(function HomeContent() {
               </div>
             </>
           ) : null}
+          {home.devices.length > 0 ? <DeviceList home={home} /> : null}
+          {home.$model.load.loading && me?.xiaomi.linked ? <p>正在读取设备。</p> : null}
           {home.homes.map((choice) => (
             <div className="row" key={choice.home_id}>
               <button
